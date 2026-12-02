@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antenna Lab — wire antenna modeling in the browser</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+      <path d="M12 21V9"/><path d="M12 9 5 3"/><path d="M12 9l7-6"/><path d="M8 17h8"/><path d="M9.5 13h5"/>
+    </svg>
+    <span>Antenna Lab</span>
+  </div>
+  <div class="presets" id="presets">
+    <button class="chip" data-preset="dipole">Half-wave dipole</button>
+    <button class="chip" data-preset="vertical">Vertical (ground)</button>
+    <button class="chip" data-preset="yagi3">Yagi 3-el</button>
+    <button class="chip" data-preset="yagi5">Yagi 5-el</button>
+    <button class="chip" data-preset="loop">Quad loop</button>
+    <button class="chip" data-preset="custom">Custom wires</button>
+  </div>
+  <div class="status" id="status">ready</div>
+</header>
+
+<main class="layout">
+  <!-- ---------- left: model ---------- -->
+  <aside class="panel" id="modelPanel">
+    <section class="group">
+      <h2>Frequency</h2>
+      <div class="row">
+        <label class="field">
+          <span>Design frequency</span>
+          <div class="input-unit">
+            <input type="number" id="freq" value="145" min="0.1" step="0.1">
+            <span>MHz</span>
+          </div>
+        </label>
+        <label class="field">
+          <span>Reference impedance</span>
+          <div class="input-unit">
+            <input type="number" id="z0" value="50" min="1" step="1">
+            <span>Ω</span>
+          </div>
+        </label>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2>Wire list</h2>
+      <p class="hint">Segments are the pieces each wire is chopped into. More segments = more accuracy, slower.</p>
+      <div class="table-wrap">
+        <table class="wires" id="wireTable">
+          <thead>
+            <tr>
+              <th>#</th><th>X1</th><th>Y1</th><th>Z1</th>
+              <th>X2</th><th>Y2</th><th>Z2</th>
+              <th>Radius</th><th>Segs</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="wireBody"></tbody>
+        </table>
+      </div>
+      <div class="row tight">
+        <button class="btn small" id="addWire">+ wire</button>
+        <span class="hint">Coordinates in metres, radius in mm.</span>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2>Source &amp; ground</h2>
+      <div class="row">
+        <label class="field">
+          <span>Feed wire</span>
+          <select id="feedWire"></select>
+        </label>
+        <label class="field">
+          <span>Segment</span>
+          <input type="number" id="feedSeg" value="1" min="1" step="1">
+        </label>
+      </div>
+      <div class="row">
+        <label class="field">
+          <span>Ground</span>
+          <select id="ground">
+            <option value="none">Free space</option>
+            <option value="pec">Perfect ground (image)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Voltage</span>
+          <div class="input-unit"><input type="number" id="volts" value="1" min="0.01" step="0.1"><span>V</span></div>
+        </label>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2>Sweep</h2>
+      <div class="row">
+        <label class="field">
+          <span>From</span>
+          <div class="input-unit"><input type="number" id="sweepFrom" value="130" step="1"><span>MHz</span></div>
+        </label>
+        <label class="field">
+          <span>To</span>
+          <div class="input-unit"><input type="number" id="sweepTo" value="160" step="1"><span>MHz</span></div>
+        </label>
+        <label class="field">
+          <span>Steps</span>
+          <input type="number" id="sweepSteps" value="21" min="3" max="61" step="1">
+        </label>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ---------- right: results ---------- -->
+  <section class="results">
+    <div class="readouts" id="readouts">
+      <div class="card wide"><span class="k">Feed impedance</span><b id="roZ">—</b><span class="s" id="roZsub">&nbsp;</span></div>
+      <div class="card"><span class="k">SWR</span><b id="roSwr">—</b><span class="s" id="roSwrSub">&nbsp;</span></div>
+      <div class="card"><span class="k">Gain</span><b id="roGain">—</b><span class="s" id="roGainSub">&nbsp;</span></div>
+      <div class="card"><span class="k">Directivity</span><b id="roDir">—</b><span class="s" id="roDirSub">&nbsp;</span></div>
+      <div class="card"><span class="k">Efficiency</span><b id="roEff">—</b><span class="s" id="roEffSub">&nbsp;</span></div>
+      <div class="card"><span class="k">Segments</span><b id="roSeg">—</b><span class="s" id="roSegSub">&nbsp;</span></div>
+    </div>
+
+    <div class="grid">
+      <figure class="viz wide">
+        <figcaption>
+          <span>Far-field pattern</span>
+          <span class="viz-actions">
+            <label class="mini">scale
+              <select id="scaleMode">
+                <option value="db">dB</option>
+                <option value="lin">linear</option>
+              </select>
+            </label>
+            <span class="hint" id="viewHint">drag to orbit · wheel to zoom</span>
+          </span>
+        </figcaption>
+        <canvas id="view3d"></canvas>
+        <div class="fallback" id="view3dFallback" hidden>3D view needs WebGL2 — the 2D plots below show the same data.</div>
+      </figure>
+
+      <figure class="viz">
+        <figcaption><span>Polar cuts</span><span class="hint" id="cutLegend"></span></figcaption>
+        <canvas id="polar"></canvas>
+      </figure>
+
+      <figure class="viz">
+        <figcaption><span>SWR vs frequency</span><span class="hint" id="swrHint"></span></figcaption>
+        <canvas id="swr"></canvas>
+      </figure>
+
+      <figure class="viz wide">
+        <figcaption><span>Current distribution</span><span class="hint">|I| along each wire at the design frequency</span></figcaption>
+        <canvas id="currents"></canvas>
+      </figure>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

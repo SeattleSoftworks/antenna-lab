@@ -1,0 +1,110 @@
+# Antenna Lab
+
+Wire antenna modeling in a browser tab. A method-of-moments solver runs in plain
+JavaScript, the geometry is edited in a wire table, and the far-field pattern is drawn
+as a 3D surface with WebGL.
+
+No build step, no dependencies, no install. Open the page and it works.
+
+## Run it
+
+```sh
+node serve.mjs          # http://localhost:8080
+```
+
+Any static file server works (`python -m http.server`, `npx serve`, GitHub Pages).
+A server is needed only because the page uses ES modules; `file://` will not load them.
+
+```sh
+node test/solver.test.mjs   # solver physics
+node test/model.test.mjs    # ground images, feed placement, port correction
+```
+
+## What it does
+
+- **Wire table** — every wire is a straight segment pair of coordinates plus a radius
+  and a segment count. Add, edit and delete wires; the model re-solves as you type.
+- **Source** — feed a chosen segment of a chosen wire at a chosen voltage.
+- **Ground** — free space, or perfect ground modelled by its image.
+- **Results** — feed impedance, SWR against a reference impedance, gain, directivity,
+  efficiency, and the number of segments.
+- **3D pattern** — orbit with the mouse, wheel to zoom, dB or linear radial scale.
+- **Polar cuts** — E-plane and H-plane, normalised to the peak.
+- **SWR sweep** — impedance across a frequency band, with the SWR ≤ 2 bandwidth.
+- **Current distribution** — |I| along each wire at the design frequency.
+
+Presets: half-wave dipole, quarter-wave vertical over ground, 3- and 5-element Yagi,
+full-wave quad loop. Any edit turns the model into "custom wires".
+
+## How it solves
+
+A mixed-potential electric-field integral equation with a piecewise-linear (tent)
+current basis and Galerkin testing, on a thin-wire reduced kernel:
+
+```
+Z_mn = j*w*mu * INT INT f_m.f_n * G  -  j/(w*eps) * INT INT (div f_m)(div f_n) * G
+G    = exp(-j*k*R) / (4*pi*R),     R = sqrt(dx^2 + dy^2 + dz^2 + a^2)
+```
+
+Both terms are required: the vector-potential term alone gives the right pattern and a
+badly wrong impedance. The radius `a` appears in `R` so the kernel stays finite when two
+sources coincide.
+
+The matrix is assembled with Gauss-Legendre quadrature on each segment. Where two
+segments share a node the 1/R singularity sits on the integration interval, so the
+panels are graded towards that corner and both integrands are evaluated at the same
+points — the singular parts cancel between the two terms, which is why the diagonal is
+finite without an explicit singularity extraction.
+
+Feeding a node instead of a segment centre is what makes junctions and ground images
+work: coincident nodes are welded, so wires that meet share current. Wires are
+flipped automatically where needed so the current is continuous through a shared node,
+and a node with three or more wires is rejected rather than silently mis-solved.
+Free space ends carry no unknown, since the current there is zero.
+
+## Accuracy
+
+The checks in `test/` assert values that can be looked up elsewhere.
+
+| Case | This code | Reference |
+|---|---|---|
+| Half-wave dipole, resonance (0.476 λ) | 72 Ω, X ≈ 0 | 73 Ω classical |
+| Half-wave dipole, 0.5 λ, a = λ/1000 | 85.6 + j45.1 Ω | matches NEC-2/EZNEC for this radius |
+| Gain, half-wave dipole | 2.18 dBi | 2.15 dBi |
+| Gain, quarter-wave vertical over ground | 5.19 dBi | 5.15 dBi |
+| Monopole vs dipole | Zin = dipole/2 | exact by image theory |
+| 5-element Yagi | 51 + j2 Ω, 9.3 dBi | ~50 Ω, ~9.2 dBi for 0.2 λ spacing |
+| Efficiency, lossless | 100 % | exact |
+
+Convergence: the diagonal element is the slowest to settle. Doubling the segment count
+on a dipole moves |Zin| by a few percent; segment lengths near λ/40 to λ/60 are a good
+compromise between accuracy and the ~0.3 s solve.
+
+## Limits
+
+- **Straight wires only.** No arcs, no tapering, no dielectrics.
+- **Perfect ground only.** Real ground (finite conductivity, i.e. Sommerfeld/Norton)
+  is not implemented.
+- **No loss.** Wire resistance and ground loss are zero, so efficiency always reads
+  100 %. Gain therefore equals directivity.
+- **Thin wires.** The reduced kernel is valid while the segment length is much larger
+  than the radius. Very fat elements need a different formulation.
+- **No junctions of three or more wires.** Two wires meeting at a point is handled; a
+  T or Y junction needs a junction basis function and is rejected with a message.
+- Written for tens to a couple of hundred segments. The matrix is dense and the solve
+  is O(n³), so thousands of segments will be slow.
+
+## Layout
+
+```
+index.html        page structure
+css/app.css       styling
+js/solver.js      geometry, matrix assembly, LU solve, far field, SWR sweep
+js/model.js       UI model -> solver input: ground images, feed nodes, port correction
+js/presets.js     antenna geometries
+js/plots.js       canvas 2D polar and line charts
+js/viewer.js      WebGL2 3D pattern viewer
+js/app.js         UI wiring
+test/             physics checks
+serve.mjs         static file server for development
+```

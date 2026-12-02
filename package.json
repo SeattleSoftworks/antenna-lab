@@ -1,0 +1,11 @@
+{
+  "name": "antenna-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Wire antenna modeling in the browser: method-of-moments solver, 3D radiation patterns, SWR sweeps.",
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs 8080",
+    "test": "node test/solver.test.mjs"
+  }
+}
