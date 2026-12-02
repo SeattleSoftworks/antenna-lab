@@ -59,3 +59,18 @@ function yagi(fHz, directors) {
     note: 'Reflector 0.5 λ, driven 0.47 λ, directors 0.42 λ, 0.2 λ spacing.',
   };
 }
+
+// Named ground profiles: key = state.ground value used by buildModel.
+export const GROUNDS = {
+  none: null,
+  pec: null,
+  real: null, // filled per-profile below
+};
+
+export const GROUND_PROFILES = {
+  sea:    { label: 'Sea water',    epsR: 80,  sigma: 5000 },  // sigma in mS/m
+  fresh:  { label: 'Fresh water',  epsR: 80,  sigma: 10 },
+  soil:   { label: 'Average soil', epsR: 13,  sigma: 5 },
+  poor:   { label: 'Poor soil',    epsR: 4,   sigma: 1 },
+  urban:  { label: 'Urban concrete', epsR: 3, sigma: 0.1 },
+};

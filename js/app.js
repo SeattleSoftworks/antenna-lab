@@ -1,6 +1,6 @@
 import { solve, sweep, swr } from './solver.js';
 import { buildModel, groundAdjust } from './model.js';
-import { PRESETS, lambda } from './presets.js';
+import { PRESETS, lambda, GROUND_PROFILES } from './presets.js';
 import { polarPlot, linePlot } from './plots.js';
 import { createViewer } from './viewer.js';
 
@@ -11,6 +11,8 @@ const state = {
   feedWire: 0,
   feedSeg: 1,
   ground: 'none',
+  epsR: 13,
+  sigma: 5,
   preset: 'dipole',
   last: null,
   model: null,
@@ -113,6 +115,7 @@ function applyPreset(name) {
     state.ground = p.ground;
     state.preset = name;
     $('ground').value = state.ground;
+    syncGroundRow();
     renderTable();
     setStatus(p.note || 'ready');
   } else {
@@ -155,9 +158,37 @@ $('feedSeg').addEventListener('input', () => {
 
 $('ground').addEventListener('change', () => {
   state.ground = $('ground').value;
+  syncGroundRow();
   markCustom();
   schedule();
 });
+
+$('groundType').addEventListener('change', () => {
+  const key = $('groundType').value;
+  const p = GROUND_PROFILES[key];
+  if (!p) return;
+  state.epsR = p.epsR;
+  state.sigma = p.sigma;
+  if (state.ground !== 'real') $('ground').value = 'real';
+  syncGroundRow();
+  markCustom();
+  schedule();
+});
+
+function syncGroundRow() {
+  const real = state.ground === 'real';
+  $('groundRow').hidden = !real;
+  $('groundHint').hidden = !real;
+}
+
+for (const id of ['epsR', 'sigma']) {
+  $(id).addEventListener('input', () => {
+    state.epsR = Math.max(1, parseFloat($('epsR').value) || 1);
+    state.sigma = Math.max(0, parseFloat($('sigma').value) || 0);
+    if (state.ground === 'real') $('groundType').value = '';
+    schedule();
+  });
+}
 
 $('scaleMode').addEventListener('change', () => { if (state.last) draw3d(state.last); });
 
@@ -181,9 +212,13 @@ function compute() {
   const t0 = performance.now();
   let model;
   try {
-    model = buildModel(state);
-    const res = solve(model.wires, f, { feedNodes: model.feedNodes, halfspace: model.halfspace });
-    groundAdjust(res, model.feedOnPlane);
+    model = buildModel({ ...state, sigma: state.sigma / 1000 });
+    const res = solve(model.wires, f, { feedNodes: model.feedNodes, halfspace: model.halfspace, ground: model.groundInfo });
+    // a lossy ground is compared against a perfect one of the same shape to get efficiency
+    const pecRef = model.groundInfo
+      ? solve(model.wires, f, { feedNodes: model.feedNodes, halfspace: true, ground: null })
+      : null;
+    groundAdjust(res, model.feedOnPlane, model.groundInfo, pecRef);
     res.volts = Math.max(0.01, parseFloat($('volts').value) || 1);
     state.model = model;
     state.last = res;
@@ -304,7 +339,7 @@ function drawSweep(model) {
   const freqs = [];
   for (let i = 0; i < steps; i++) freqs.push((f0 + (f1 - f0) * i / (steps - 1)) * 1e6);
 
-  const pts = sweep(model.wires, freqs, { feedNodes: model.feedNodes });
+  const pts = sweep(model.wires, freqs, { feedNodes: model.feedNodes, ground: model.groundInfo });
   const xs = [], ys = [];
   for (const p of pts) {
     let re = p.re, im = p.im;
@@ -341,6 +376,7 @@ if (!viewer) {
   $('view3dFallback').hidden = false;
 }
 
+syncGroundRow();
 applyPreset('dipole');
 
 window.addEventListener('resize', () => {

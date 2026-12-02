@@ -27,7 +27,7 @@ const GW8 = [0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.36268
  * reject it rather than return a wrong number.
  */
 function orientWires(list) {
-  const wires = list.map((w) => ({ a: [...w.a], b: [...w.b], r: w.r, segs: w.segs }));
+  const wires = list.map((w) => ({ a: [...w.a], b: [...w.b], r: w.r, segs: w.segs, image: !!w.image }));
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const w of wires) {
     for (const p of [w.a, w.b]) {
@@ -103,6 +103,7 @@ export function buildGeometry(wireList) {
   const ux = new Float64Array(n), uy = new Float64Array(n), uz = new Float64Array(n);
   const dl = new Float64Array(n), rad = new Float64Array(n);
   const rawStart = new Int32Array(n), rawEnd = new Int32Array(n), wireOf = new Int32Array(n);
+  const isImg = new Int8Array(n);
   const rx = new Float64Array(rawN), ry = new Float64Array(rawN), rz = new Float64Array(rawN);
   const wireFirstSeg = new Int32Array(wires.length);
 
@@ -128,6 +129,7 @@ export function buildGeometry(wireList) {
       dl[s] = d; rad[s] = wire.r;
       rawStart[s] = k - wire.segs - 1 + i; rawEnd[s] = rawStart[s] + 1;
       wireOf[s] = w;
+      isImg[s] = wires[w].image ? 1 : 0;
     }
   }
 
@@ -185,7 +187,7 @@ export function buildGeometry(wireList) {
 
   return {
     n, nn, cx, cy, cz, ux, uy, uz, dl, rad,
-    segStart, segEnd, wireOf, nx, ny, nz, adj, unk, nUnk,
+    segStart, segEnd, wireOf, isImg, nx, ny, nz, adj, unk, nUnk,
     wireFirstSeg, wireNode, wires,
   };
 }
@@ -264,11 +266,89 @@ function quadOn(L, toward, panels = 5, ratio = 0.18) {
 }
 
 /** Impedance matrix, nUnk x nUnk, complex split. */
-export function impedanceMatrix(g, freq) {
+/**
+ * Image coefficients for a lossy ground.
+ *
+ * epsR and sigma describe the ground; lam is the free-space wavelength. cosT is the
+ * cosine of the incidence angle measured from the surface normal.
+ *
+ * Returns the multipliers applied to the mirrored basis function for the vertical and
+ * horizontal polarisations. They are normalised so a perfect conductor gives +1 for
+ * both: the mirrored geometry already carries the sign of a horizontal image (its
+ * traversal is reversed), so `h` is minus the Fresnel coefficient.
+ *
+ * The approximation: the reflected field is treated as radiation from a mirror image
+ * scaled by the plane-wave Fresnel coefficient at that pair's incidence angle. That is
+ * exact in the far zone and good for antennas well above ground, but it ignores the
+ * Sommerfeld surface wave, so it degrades for wires very close to the ground.
+ */
+export function groundCoefficient(epsR, sigma, lam, cosT) {
+  const s2 = Math.max(0, 1 - cosT * cosT);
+  // eps_c = eps_r - j*sigma/(w*eps0), and sigma/(w*eps0) = 60*sigma*lambda
+  const er = epsR, ei = -60 * sigma * lam;
+
+  // A = sqrt(eps_c - sin^2(theta)), principal branch (negative imaginary part)
+  const ar = er - s2;
+  const am = Math.sqrt(ar * ar + ei * ei);
+  const sqr = Math.sqrt(Math.max(0, (am + ar) / 2));
+  const sqi = (ei < 0 ? -1 : 1) * Math.sqrt(Math.max(0, (am - ar) / 2));
+
+  // horizontal (TE): Gh = (cosT - A) / (cosT + A)
+  const nhr = cosT - sqr, nhi = -sqi;
+  const dhr = cosT + sqr, dhi = sqi;
+  const hd = dhr * dhr + dhi * dhi || 1e-300;
+  const ghr = (nhr * dhr + nhi * dhi) / hd;
+  const ghi = (nhi * dhr - nhr * dhi) / hd;
+
+  // vertical (TM): Gv = (eps_c*cosT - A) / (eps_c*cosT + A)
+  const pr = er * cosT, pi = ei * cosT;
+  const nvr = pr - sqr, nvi = pi - sqi;
+  const dvr = pr + sqr, dvi = pi + sqi;
+  const vd = dvr * dvr + dvi * dvi || 1e-300;
+  const gvr = (nvr * dvr + nvi * dvi) / vd;
+  const gvi = (nvi * dvr - nvr * dvi) / vd;
+
+  return { hr: -ghr, hi: -ghi, vr: gvr, vi: gvi };
+}
+
+/**
+ * Reflection matrix assembly. `ground` is null for free space or a perfect conductor
+ * (images already carry the right sign), or {epsR, sigma} for a lossy half-space.
+ */
+export function impedanceMatrix(g, freq, ground) {
   const N = g.nUnk, k = 2 * Math.PI * freq / C0, w = 2 * Math.PI * freq;
   const cA = w * MU0 / (4 * Math.PI);
   const cF = 1 / (4 * Math.PI * EPS0 * w);
   const zr = new Float64Array(N * N), zi = new Float64Array(N * N);
+  const lam = C0 / freq;
+
+  // multiplier for a segment pair: 1 unless it couples a real segment to its own
+  // ground image, in which case the Fresnel coefficient at the incidence angle applies
+  const cfcache = new Map();
+  const ONE = [1, 0];
+  const coef = (sa, sb) => {
+    if (!ground || g.isImg[sa] === g.isImg[sb]) return ONE;
+    const key = sa * g.n + sb;
+    let c = cfcache.get(key);
+    if (c) return c;
+
+    const ia = g.isImg[sa] === 1;
+    const zr_ = ia ? g.cz[sb] : g.cz[sa];
+    const zi_ = ia ? g.cz[sa] : g.cz[sb];
+    const realSeg = ia ? sb : sa;
+    const dz = zr_ - zi_;
+    const dx = g.cx[sa] - g.cx[sb], dy = g.cy[sa] - g.cy[sb];
+    const R = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-12;
+    const cosT = Math.max(0, Math.min(1, dz / R));
+    const f = groundCoefficient(ground.epsR, ground.sigma, lam, cosT);
+
+    // a wire's polarisation is set by its own direction: vertical wires see the TM
+    // coefficient, horizontal wires the TE one
+    const fz = g.uz[realSeg] * g.uz[realSeg];
+    c = [fz * f.vr + (1 - fz) * f.hr, fz * f.vi + (1 - fz) * f.hi];
+    cfcache.set(key, c);
+    return c;
+  };
 
   const pa = new Float64Array(3), pb = new Float64Array(3);
 
@@ -347,14 +427,17 @@ export function impedanceMatrix(g, freq) {
         for (const B of g.adj[kk]) {
           const sigB = (B.t1 - B.t0) / g.dl[B.seg];
           const dot = g.ux[A.seg] * g.ux[B.seg] + g.uy[A.seg] * g.uy[B.seg] + g.uz[A.seg] * g.uz[B.seg];
+          const [cre, cim] = coef(A.seg, B.seg);
           const [sr, si] = ww(A, B);
-          wr += dot * sr; wi += dot * si;
+          wr += dot * (sr * cre - si * cim);
+          wi += dot * (sr * cim + si * cre);
 
           const key = A.seg * g.n + B.seg;
-          let c = d1cache.get(key);
-          if (!c) { c = d1(A.seg, B.seg); d1cache.set(key, c); }
+          let g1 = d1cache.get(key);
+          if (!g1) { g1 = d1(A.seg, B.seg); d1cache.set(key, g1); }
           const s = sigA * sigB;
-          fr += s * c[0]; fi += s * c[1];
+          fr += s * (g1[0] * cre - g1[1] * cim);
+          fi += s * (g1[0] * cim + g1[1] * cre);
         }
       }
       // Z = j*cA*(wr + j wi) - j*cF*(fr + j fi)
@@ -418,8 +501,9 @@ export function pattern(g, segR, segI, freq, opts = {}) {
   const nt = opts.nt ?? 91, np = opts.np ?? 90, halfspace = !!opts.halfspace;
   const k = 2 * Math.PI * freq / C0, N = g.n;
   const u = new Float64Array(nt * np);
+  const itTop = halfspace ? (nt - 1) / 2 : nt - 1;
   let umax = 0;
-  for (let it = 0; it < nt; it++) {
+  for (let it = 0; it <= itTop; it++) {
     const th = Math.PI * it / (nt - 1), st = Math.sin(th), ct = Math.cos(th);
     for (let ip = 0; ip < np; ip++) {
       const ph = 2 * Math.PI * ip / np;
@@ -445,40 +529,24 @@ export function pattern(g, segR, segI, freq, opts = {}) {
     }
   }
 
-  // Integrate over the whole sphere: sin(theta) vanishes at both ends, so the
-  // trapezoid rule is well behaved there. A structure over perfect ground is
-  // symmetric about the horizon, so its radiated power is exactly half of this.
   const dth = Math.PI / (nt - 1), dph = 2 * Math.PI / np;
-  let pradFull = 0;
-  for (let it = 0; it < nt; it++) {
-    const wgt = Math.sin(Math.PI * it / (nt - 1)) * dth * dph;
-    for (let ip = 0; ip < np; ip++) pradFull += u[it * np + ip] * wgt;
+  let pradUpper = 0;
+  for (let it = 0; it <= itTop; it++) {
+    const end = it === 0 || it === itTop ? 0.5 : 1;
+    const wgt = end * Math.sin(Math.PI * it / (nt - 1)) * dth * dph;
+    for (let ip = 0; ip < np; ip++) pradUpper += u[it * np + ip] * wgt;
   }
-
+  const prad = halfspace ? 2 * pradUpper : pradUpper;
   if (halfspace) {
-    // nothing radiates below a perfect ground plane: blank the lower half for display
-    const itHorizon = (nt - 1) / 2;
-    for (let it = Math.ceil(itHorizon) + 1; it < nt; it++) {
-      for (let ip = 0; ip < np; ip++) u[it * np + ip] = 0;
-    }
+    for (let it = itTop + 1; it < nt; it++) for (let ip = 0; ip < np; ip++) u[it * np + ip] = 0;
   }
-
-  return { nt, np, u, umax, prad: halfspace ? pradFull / 2 : pradFull, halfspace };
+  return { nt, np, u, umax, prad, halfspace };
 }
 
-/**
- * Solve one frequency.
- * opts.feedNodes: node indices carrying a 1 V delta gap (preferred).
- * opts.feeds: feed segment indices (legacy; gap spread over both segment nodes).
- */
-/**
- * Solve one frequency.
- * opts.feedNodes: node indices carrying a 1 V delta gap (required).
- */
 export function solve(wires, freq, opts = {}) {
   const g = buildGeometry(wires);
   const portNodes = opts.feedNodes ?? [g.wireNode[0][wires[0].segs >> 1]];
-  const { zr, zi } = impedanceMatrix(g, freq);
+  const { zr, zi } = impedanceMatrix(g, freq, opts.ground);
 
   const N = g.nUnk;
   const br = new Float64Array(N), bi = new Float64Array(N);
@@ -520,12 +588,17 @@ export function solve(wires, freq, opts = {}) {
   const directivity = prad > 0 ? 4 * Math.PI * umax / prad : 0;
   const gain = pin > 0 ? 4 * Math.PI * umax / pin : 0;
   const efficiency = pin > 0 ? prad / pin : 0;
+  // no ground in the model means lossless, so efficiency is exactly 1; with a ground
+  // the ratio is the loss figure (clamped, since a lossy ground can only lose power)
+  const isLossless = !opts.ground;
+  const effFinal = isLossless ? 1 : Math.min(1, efficiency);
+  const gainFinal = isLossless ? directivity : gain;
 
   return {
     freq, feedNodes: portNodes, geom: g,
     zin: { re: zinRe, im: zinIm },
     currents: { re: segR, im: segI, nodeR: xr, nodeI: xi },
-    pattern: pat, pin, prad, umax, directivity, gain, efficiency,
+    pattern: pat, pin, prad, umax, directivity, gain: gainFinal, efficiency: effFinal,
   };
 }
 
@@ -541,7 +614,7 @@ export function sweep(wires, freqs, opts = {}) {
   const portNodes = opts.feedNodes ?? [g.wireNode[0][wires[0].segs >> 1]];
   const N = g.nUnk;
   return freqs.map((f) => {
-    const { zr, zi } = impedanceMatrix(g, f);
+    const { zr, zi } = impedanceMatrix(g, f, opts.ground);
     const br = new Float64Array(N), bi = new Float64Array(N);
     for (const nd of portNodes) br[g.unk[nd]] += 1;
     const { xr, xi } = solveComplex(zr, zi, N, br, bi);

@@ -87,12 +87,38 @@
           <select id="ground">
             <option value="none">Free space</option>
             <option value="pec">Perfect ground (image)</option>
+            <option value="real">Real ground</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Ground type</span>
+          <select id="groundType">
+            <option value="">— earth parameters —</option>
+            <option value="sea">Sea water (εr 80, σ 5000 mS/m)</option>
+            <option value="fresh">Fresh water (εr 80, σ 10 mS/m)</option>
+            <option value="soil">Average soil (εr 13, σ 5 mS/m)</option>
+            <option value="poor">Poor soil (εr 4, σ 1 mS/m)</option>
+            <option value="urban">Urban concrete (εr 3, σ 0.1 mS/m)</option>
           </select>
         </label>
         <label class="field">
           <span>Voltage</span>
           <div class="input-unit"><input type="number" id="volts" value="1" min="0.01" step="0.1"><span>V</span></div>
         </label>
+      </div>
+      <div class="row" id="groundRow" hidden>
+        <label class="field">
+          <span>Permittivity εr</span>
+          <input type="number" id="epsR" value="13" min="1" step="0.5">
+        </label>
+        <label class="field">
+          <span>Conductivity σ</span>
+          <div class="input-unit"><input type="number" id="sigma" value="5" min="0" step="1"><span>mS/m</span></div>
+        </label>
+      </div>
+      <div class="hint" id="groundHint" hidden>
+        Typical εr/σ: sea water 80/5000, fresh water 80/10, rich soil 25/10,
+        average soil 13/5, poor soil 4/1, city 3/0.1 (σ in mS/m).
       </div>
     </section>
 

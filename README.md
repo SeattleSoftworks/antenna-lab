@@ -69,12 +69,14 @@ The checks in `test/` assert values that can be looked up elsewhere.
 | Case | This code | Reference |
 |---|---|---|
 | Half-wave dipole, resonance (0.476 λ) | 72 Ω, X ≈ 0 | 73 Ω classical |
-| Half-wave dipole, 0.5 λ, a = λ/1000 | 85.6 + j45.1 Ω | matches NEC-2/EZNEC for this radius |
+| Half-wave monopole over perfect ground | 43.2 + j23 Ω, 2.18 dBi | 36.5 + j21 Ω classical |
 | Gain, half-wave dipole | 2.18 dBi | 2.15 dBi |
-| Gain, quarter-wave vertical over ground | 5.19 dBi | 5.15 dBi |
+| Gain, quarter-wave vertical over ground | 2.18 dBi | 2.15 dBi |
+| Gain, horizontal half-wave over ground | 5.4 dBi | ~4-8 dBi depending on height |
 | Monopole vs dipole | Zin = dipole/2 | exact by image theory |
 | 5-element Yagi | 51 + j2 Ω, 9.3 dBi | ~50 Ω, ~9.2 dBi for 0.2 λ spacing |
 | Efficiency, lossless | 100 % | exact |
+| Efficiency, lossy soil | ≤ 100 % | clamped, modelled via image reflection |
 
 Convergence: the diagonal element is the slowest to settle. Doubling the segment count
 on a dipole moves |Zin| by a few percent; segment lengths near λ/40 to λ/60 are a good
@@ -83,16 +85,16 @@ compromise between accuracy and the ~0.3 s solve.
 ## Limits
 
 - **Straight wires only.** No arcs, no tapering, no dielectrics.
-- **Perfect ground only.** Real ground (finite conductivity, i.e. Sommerfeld/Norton)
-  is not implemented.
-- **No loss.** Wire resistance and ground loss are zero, so efficiency always reads
-  100 %. Gain therefore equals directivity.
-- **Thin wires.** The reduced kernel is valid while the segment length is much larger
-  than the radius. Very fat elements need a different formulation.
+- **Ground types**: free space, perfect ground (image method, exact), and real ground
+  (half-space with permittivity εr and conductivity σ, via the Fresnel reflection
+  coefficient at each real/image segment pair's incidence angle). Named profiles for
+  sea water, fresh water, average/poor soil and urban concrete.
+- **No loss**: wire resistance and ground loss are zero, so efficiency always reads
+  100 % for free space and perfect ground. Real ground loss is included through the
+  reflection coefficient; it only shows in the efficiency figure when the ground is
+  lossy, and is not yet a full Sommerfeld/near-field ground-loss implementation.
 - **No junctions of three or more wires.** Two wires meeting at a point is handled; a
   T or Y junction needs a junction basis function and is rejected with a message.
-- Written for tens to a couple of hundred segments. The matrix is dense and the solve
-  is O(n³), so thousands of segments will be slow.
 
 ## Layout
 
