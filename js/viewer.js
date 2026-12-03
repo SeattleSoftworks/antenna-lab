@@ -85,7 +85,8 @@ function ramp(t) {
 }
 
 export function createViewer(canvas) {
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
+  // preserveDrawingBuffer keeps the pattern readable for a PNG export
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
   if (!gl) return null;
 
   const prog = gl.createProgram();
@@ -124,6 +125,8 @@ export function createViewer(canvas) {
   let count = 0;
   let az = 0.7, el = 0.35, dist = 3.2;
   let dragging = false, lastX = 0, lastY = 0;
+  // a slow idle spin until the user takes the wheel; skipped for reduced-motion users
+  let spin = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   function draw() {
     const dpr = window.devicePixelRatio || 1;
@@ -152,6 +155,7 @@ export function createViewer(canvas) {
   }
 
   canvas.addEventListener('pointerdown', (e) => {
+    spin = false;
     dragging = true; lastX = e.clientX; lastY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
   });
@@ -168,11 +172,19 @@ export function createViewer(canvas) {
   });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
+    spin = false;
     dist = Math.max(1.4, Math.min(8, dist * (1 + Math.sign(e.deltaY) * 0.1)));
     draw();
   }, { passive: false });
 
   new ResizeObserver(draw).observe(canvas);
+
+  (function idleSpin() {
+    if (!spin) return;
+    requestAnimationFrame(idleSpin);
+    az += 0.004;
+    draw();
+  })();
 
   return {
     /** pattern: {nt, np, u, umax}; opts.linear = draw linear amplitude, opts.upperOnly */

@@ -16,9 +16,12 @@
 
 * { box-sizing: border-box; }
 
+/* an author display rule beats the UA [hidden] rule, so state it once */
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
-  height: 100%;
+  min-height: 100%;
   background: var(--bg);
   color: var(--txt);
   font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -28,6 +31,7 @@ html, body {
 body {
   display: flex;
   flex-direction: column;
+  min-height: 100vh;
 }
 
 /* ---------- top bar ---------- */
@@ -85,6 +89,42 @@ body {
 .status.busy { color: var(--warn); }
 .status.err { color: var(--bad); }
 
+.topbar-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.topbar-end .status { margin-left: 0; }
+.actions { display: flex; gap: 6px; }
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: #131c27;
+}
+.stepper > span { font-size: 11px; color: var(--dim2); }
+.stepper b { font: 600 12px var(--mono); color: var(--txt); min-width: 11px; text-align: center; }
+.stepper .btn.small { padding: 2px 8px; line-height: 1.25; }
+
+.foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--dim2);
+  font-size: 11px;
+}
+.foot a { color: var(--dim); text-decoration: none; border-bottom: 1px solid var(--line2); }
+.foot a:hover { color: var(--acc); border-color: var(--acc); }
+
 /* ---------- layout ---------- */
 .layout {
   display: grid;
@@ -92,8 +132,7 @@ body {
   gap: 14px;
   padding: 14px;
   align-items: start;
-  min-height: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 @media (max-width: 1100px) {

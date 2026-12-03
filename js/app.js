@@ -3,6 +3,7 @@ import { buildModel, groundAdjust } from './model.js';
 import { PRESETS, lambda, GROUND_PROFILES } from './presets.js';
 import { polarPlot, linePlot } from './plots.js';
 import { createViewer } from './viewer.js';
+import { encodeState, decodeState } from './permalink.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -14,6 +15,7 @@ const state = {
   epsR: 13,
   sigma: 5,
   preset: 'dipole',
+  parasitics: 3,
   last: null,
   model: null,
   timer: 0,
@@ -107,7 +109,7 @@ $('addWire').addEventListener('click', () => {
 
 function applyPreset(name) {
   if (name !== 'custom') {
-    const p = PRESETS[name]?.(freqHz());
+    const p = PRESETS[name]?.(freqHz(), state);
     if (!p) return;
     state.wires = p.wires;
     state.feedWire = p.feedWire;
@@ -116,6 +118,7 @@ function applyPreset(name) {
     state.preset = name;
     $('ground').value = state.ground;
     syncGroundRow();
+    syncPara();
     renderTable();
     setStatus(p.note || 'ready');
   } else {
@@ -125,9 +128,26 @@ function applyPreset(name) {
   schedule();
 }
 
+// the Yagi chip covers 2 to 10 elements; the stepper only shows for it
+function syncPara() {
+  $('paraCtl').hidden = state.preset !== 'yagi';
+  $('paraCount').textContent = String(state.parasitics);
+}
+
+function nudgePara(d) {
+  const next = Math.max(0, Math.min(8, state.parasitics + d));
+  if (next === state.parasitics) return;
+  state.parasitics = next;
+  applyPreset('yagi');
+}
+
+$('paraMinus').addEventListener('click', () => nudgePara(-1));
+$('paraPlus').addEventListener('click', () => nudgePara(1));
+
 function markCustom() {
   state.preset = 'custom';
   document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.dataset.preset === 'custom'));
+  syncPara();
 }
 
 document.querySelectorAll('.chip').forEach((c) =>
@@ -227,7 +247,8 @@ function compute() {
     drawPolar(res);
     drawCurrents(res);
     const dt = performance.now() - t0;
-    setStatus(`${res.geom.n} segments · ${dt.toFixed(0)} ms · λ = ${lambda(f).toFixed(3)} m`);
+    setStatus(`${res.geom.n} segments · ${dt < 1 ? '<1' : dt.toFixed(0)} ms · λ = ${lambda(f).toFixed(3)} m`);
+    syncUrl();
   } catch (err) {
     console.error(err);
     setStatus(err.message || 'solve failed', 'err');
@@ -368,6 +389,96 @@ function drawSweep(model) {
   });
 }
 
+/* ---------------- share / export ---------------- */
+
+// everything a link has to carry; the DOM owns the numbers, state owns the geometry
+function currentState() {
+  return {
+    wires: state.wires,
+    feedWire: state.feedWire,
+    feedSeg: state.feedSeg,
+    ground: state.ground,
+    epsR: state.epsR,
+    sigma: state.sigma,
+    freq: parseFloat($('freq').value) || 145,
+    z0: parseFloat($('z0').value) || 50,
+    volts: parseFloat($('volts').value) || 1,
+    sweepFrom: parseFloat($('sweepFrom').value) || 130,
+    sweepTo: parseFloat($('sweepTo').value) || 160,
+    sweepSteps: parseFloat($('sweepSteps').value) || 21,
+    preset: state.preset,
+    parasitics: state.parasitics,
+  };
+}
+
+function permalink() {
+  return `${location.origin}${location.pathname}#${encodeState(currentState())}`;
+}
+
+function syncUrl() {
+  const next = `#${encodeState(currentState())}`;
+  if (location.hash !== next) history.replaceState(null, '', next);
+}
+
+function applyState(s) {
+  state.wires = s.wires;
+  state.feedWire = s.feedWire;
+  state.feedSeg = s.feedSeg;
+  state.ground = s.ground;
+  state.epsR = s.epsR;
+  state.sigma = s.sigma;
+  state.preset = s.preset;
+  state.parasitics = s.parasitics;
+  $('freq').value = String(s.freq);
+  $('z0').value = String(s.z0);
+  $('volts').value = String(s.volts);
+  $('sweepFrom').value = String(s.sweepFrom);
+  $('sweepTo').value = String(s.sweepTo);
+  $('sweepSteps').value = String(s.sweepSteps);
+  $('epsR').value = String(s.epsR);
+  $('sigma').value = String(s.sigma);
+  $('ground').value = s.ground;
+  syncGroundRow();
+  syncPara();
+  renderTable();
+  document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.dataset.preset === state.preset));
+  schedule();
+}
+
+$('share').addEventListener('click', async () => {
+  const url = permalink();
+  history.replaceState(null, '', url.slice(url.indexOf('#')));
+  try {
+    await navigator.clipboard.writeText(url);
+    setStatus('design link copied to the clipboard');
+  } catch {
+    // clipboard needs a secure context (https or localhost) and permission
+    setStatus('copy failed — the address bar already has the link', 'err');
+  }
+});
+
+$('png').addEventListener('click', () => {
+  const src = $('view3d');
+  if (!viewer || !src.width) {
+    setStatus('3D view unavailable — nothing to export', 'err');
+    return;
+  }
+  viewer.draw();
+  // WebGL clears its buffer after compositing, so copy into a 2D canvas and paint the panel back in
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const g = out.getContext('2d');
+  g.fillStyle = '#0a0e13';
+  g.fillRect(0, 0, out.width, out.height);
+  g.drawImage(src, 0, 0);
+  const a = document.createElement('a');
+  a.download = `antenna-lab-${($('freq').value || 'pattern').trim()}MHz.png`;
+  a.href = out.toDataURL('image/png');
+  a.click();
+  setStatus('pattern saved as PNG');
+});
+
 /* ---------------- boot ---------------- */
 
 const viewer = createViewer($('view3d'));
@@ -377,7 +488,9 @@ if (!viewer) {
 }
 
 syncGroundRow();
-applyPreset('dipole');
+const linked = decodeState((location.hash || '').replace(/^#/, ''));
+if (linked) applyState(linked);
+else applyPreset('dipole');
 
 window.addEventListener('resize', () => {
   if (state.last) {

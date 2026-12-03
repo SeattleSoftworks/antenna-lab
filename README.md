@@ -1,5 +1,8 @@
 # Antenna Lab
 
+**[Open Antenna Lab →](https://seattlesoftworks.github.io/antenna-lab/)** — runs in the
+browser, nothing to install.
+
 Wire antenna modeling in a browser tab. A method-of-moments solver runs in plain
 JavaScript, the geometry is edited in a wire table, and the far-field pattern is drawn
 as a 3D surface with WebGL.
@@ -7,6 +10,11 @@ as a 3D surface with WebGL.
 No build step, no dependencies, no install. Open the page and it works.
 
 ## Run it
+
+Live: <https://seattlesoftworks.github.io/antenna-lab/> (GitHub Pages, rebuilt on every
+push to `main` by `.github/workflows/pages.yml`).
+
+Locally:
 
 ```sh
 node serve.mjs          # http://localhost:8080
@@ -16,8 +24,7 @@ Any static file server works (`python -m http.server`, `npx serve`, GitHub Pages
 A server is needed only because the page uses ES modules; `file://` will not load them.
 
 ```sh
-node test/solver.test.mjs   # solver physics
-node test/model.test.mjs    # ground images, feed placement, port correction
+npm test                # solver + model + permalink checks
 ```
 
 ## What it does
@@ -31,7 +38,15 @@ node test/model.test.mjs    # ground images, feed placement, port correction
 - **3D pattern** — orbit with the mouse, wheel to zoom, dB or linear radial scale.
 - **Polar cuts** — E-plane and H-plane, normalised to the peak.
 - **SWR sweep** — impedance across a frequency band, with the SWR ≤ 2 bandwidth.
+- **Presets** — dipole, inverted V, quarter- and five-eighth-wave verticals,
+  inverted L, end-fed half wave, folded dipole, quad loop, delta loop, and a Yagi
+  with a 2-to-10-element director stepper.
 - **Current distribution** — |I| along each wire at the design frequency.
+- **Share** — the whole design is encoded into the URL fragment, so a copied link
+  reopens the same antenna. Nothing is stored server-side.
+- **PNG** — save the 3D pattern as an image (2× on high-DPI screens).
+- **Idle spin** — the 3D view turns slowly until you drag or zoom, and stays still
+  for `prefers-reduced-motion` users.
 
 Presets: half-wave dipole, quarter-wave vertical over ground, 3- and 5-element Yagi,
 full-wave quad loop. Any edit turns the model into "custom wires".
@@ -104,9 +119,11 @@ css/app.css       styling
 js/solver.js      geometry, matrix assembly, LU solve, far field, SWR sweep
 js/model.js       UI model -> solver input: ground images, feed nodes, port correction
 js/presets.js     antenna geometries
+js/permalink.js   design <-> URL fragment encoding
 js/plots.js       canvas 2D polar and line charts
 js/viewer.js      WebGL2 3D pattern viewer
 js/app.js         UI wiring
 test/             physics checks
 serve.mjs         static file server for development
+.github/workflows/pages.yml   deploy to GitHub Pages
 ```

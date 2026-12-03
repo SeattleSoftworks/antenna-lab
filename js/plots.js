@@ -94,7 +94,7 @@ export function polarPlot(canvas, cuts, { floor = -30, title = '' } = {}) {
 /** Line chart with auto or fixed y range. */
 export function linePlot(canvas, { series, yMin, yMax, xMin, xMax, xLabel = '', yLabel = '', hlines = [], yTicks = 4 }) {
   const { ctx, w, h } = fit(canvas);
-  const L = 44, Rm = 12, T = 20, B = 26;
+  const L = 44, Rm = 12, T = 20, B = 40;
   const pw = w - L - Rm, ph = h - T - B;
   if (pw < 20 || ph < 20) return;
 
@@ -119,11 +119,14 @@ export function linePlot(canvas, { series, yMin, yMax, xMin, xMax, xLabel = '', 
 
   ctx.font = FONT;
 
-  // y grid + labels
+  // y grid + labels, snapped to round numbers so the axis reads like an instrument
+  const ticks = niceRange(y0, y1, yTicks);
+  y0 = ticks.lo; y1 = ticks.hi;
+  const nTick = Math.round((ticks.hi - ticks.lo) / ticks.step);
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  for (let i = 0; i <= yTicks; i++) {
-    const v = y0 + (y1 - y0) * i / yTicks, y = Y(v);
+  for (let i = 0; i <= nTick; i++) {
+    const v = ticks.lo + i * ticks.step, y = Y(v);
     ctx.beginPath();
     ctx.moveTo(L, y); ctx.lineTo(L + pw, y);
     ctx.strokeStyle = COL.grid; ctx.lineWidth = 1; ctx.stroke();
@@ -182,19 +185,34 @@ export function linePlot(canvas, { series, yMin, yMax, xMin, xMax, xLabel = '', 
     }
   }
 
-  // axis labels
+  // axis labels: the x title sits under the tick row, never on top of it
   ctx.fillStyle = COL.txt;
   ctx.textAlign = 'right';
-  ctx.textBaseline = 'top';
-  if (xLabel) ctx.fillText(xLabel, w - Rm, h - 12);
+  ctx.textBaseline = 'alphabetic';
+  if (xLabel) ctx.fillText(xLabel, w - Rm, h - 2);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   if (yLabel) ctx.fillText(yLabel, 2, 0);
 }
 
+/** Round tick step (1, 2, 2.5, 5 × 10^n) covering [a, b] in about n steps. */
+export function niceRange(a, b, n) {
+  if (!(b > a)) b = a + 1;
+  const raw = (b - a) / Math.max(1, n);
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+  const step = mult * mag;
+  return {
+    lo: Math.floor(a / step + 1e-9) * step,
+    hi: Math.ceil(b / step - 1e-9) * step,
+    step,
+  };
+}
+
 function fmt(v) {
   const a = Math.abs(v);
-  if (a >= 1000) return v.toFixed(0);
+  if (a === 0) return '0';
   if (a >= 100) return v.toFixed(0);
   if (a >= 10) return v.toFixed(1).replace(/\.0$/, '');
   if (a >= 1) return v.toFixed(2).replace(/\.?0+$/, '');

@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Antenna Lab — wire antenna modeling in the browser</title>
+<meta name="description" content="Model wire antennas in your browser: method-of-moments solver, 3D radiation patterns, polar cuts, SWR sweeps and ground effects. Dipoles, verticals, Yagis and quad loops, no install.">
+<meta name="theme-color" content="#0b0f14">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Antenna Lab — wire antenna modeling in the browser">
+<meta property="og:description" content="Method-of-moments antenna modeling in a browser tab: 3D patterns, SWR sweeps, ground effects. No dependencies, no build step.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234ea8de' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 21V9M12 9 5 3M12 9l7-6M8 17h8M9.5 13h5'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -15,14 +21,31 @@
     <span>Antenna Lab</span>
   </div>
   <div class="presets" id="presets">
-    <button class="chip" data-preset="dipole">Half-wave dipole</button>
-    <button class="chip" data-preset="vertical">Vertical (ground)</button>
-    <button class="chip" data-preset="yagi3">Yagi 3-el</button>
-    <button class="chip" data-preset="yagi5">Yagi 5-el</button>
+    <button class="chip" data-preset="dipole">Dipole</button>
+    <button class="chip" data-preset="invvee">Inverted-V</button>
+    <button class="chip" data-preset="vertical">Vertical ¼λ</button>
+    <button class="chip" data-preset="wave58">Vertical ⅝λ</button>
+    <button class="chip" data-preset="invertedL">Inverted-L</button>
+    <button class="chip" data-preset="efhw">EFHW</button>
+    <button class="chip" data-preset="folded">Folded dipole</button>
     <button class="chip" data-preset="loop">Quad loop</button>
+    <button class="chip" data-preset="delta">Delta loop</button>
+    <button class="chip" data-preset="yagi">Yagi</button>
     <button class="chip" data-preset="custom">Custom wires</button>
   </div>
-  <div class="status" id="status">ready</div>
+  <div class="stepper" id="paraCtl" hidden>
+    <span>Directors</span>
+    <button class="btn small" id="paraMinus" title="fewer directors" aria-label="fewer directors">&minus;</button>
+    <b id="paraCount">3</b>
+    <button class="btn small" id="paraPlus" title="more directors" aria-label="more directors">+</button>
+  </div>
+  <div class="topbar-end">
+    <div class="actions">
+      <button class="btn small" id="share" title="Copy a link that carries this whole design">Share</button>
+      <button class="btn small" id="png" title="Save the 3D pattern as a PNG">PNG</button>
+    </div>
+    <div class="status" id="status">ready</div>
+  </div>
 </header>
 
 <main class="layout">
@@ -93,7 +116,7 @@
         <label class="field">
           <span>Ground type</span>
           <select id="groundType">
-            <option value="">— earth parameters —</option>
+            <option value="">— soil profile —</option>
             <option value="sea">Sea water (εr 80, σ 5000 mS/m)</option>
             <option value="fresh">Fresh water (εr 80, σ 10 mS/m)</option>
             <option value="soil">Average soil (εr 13, σ 5 mS/m)</option>
@@ -138,6 +161,11 @@
           <input type="number" id="sweepSteps" value="21" min="3" max="61" step="1">
         </label>
       </div>
+    </section>
+    <section class="group">
+      <h2>Reading it</h2>
+      <p class="hint">Drag the pattern to orbit, wheel to zoom. Coordinates are metres, radius in millimetres; every edit re-solves in a few milliseconds.</p>
+      <p class="hint">An orange SWR card means the match is worth improving, and the sweep shows how it behaves away from the design frequency. Free space ignores ground &mdash; pick a ground to model the real thing.</p>
     </section>
   </aside>
 
@@ -187,6 +215,11 @@
     </div>
   </section>
 </main>
+
+<footer class="foot">
+  <span>Method-of-moments wire modeling, entirely in the browser. Everything stays on your machine &mdash; nothing is uploaded.</span>
+  <span>Built by <a href="https://seattlesoftworks.pages.dev/">Seattle SoftWorks</a></span>
+</footer>
 
 <script type="module" src="js/app.js"></script>
 </body>
